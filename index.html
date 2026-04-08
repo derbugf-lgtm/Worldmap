@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Карта Мира</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        :root {
+            --wood: #5c3a21;
+            --parchment: #f4e8d4;
+        }
+        body {
+            background-color: var(--parchment);
+            font-family: 'Georgia', serif;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 { color: var(--wood); text-align: center; margin: 10px 0; text-shadow: 1px 1px 2px rgba(0,0,0,0.2); }
+        
+        /* Управление токеном */
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(3, 40px);
+            gap: 5px;
+            margin-bottom: 20px;
+        }
+        .btn-move {
+            width: 40px; height: 40px;
+            background: var(--wood); color: #fff;
+            border: 2px solid #3a2212; border-radius: 5px;
+            font-weight: bold; font-size: 18px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .btn-move:active { background: #3a2212; }
+        .btn-empty { background: transparent; border: none; }
+
+        /* Сетка карты */
+        .map-container {
+            display: grid;
+            grid-template-columns: repeat(15, min(6vw, 22px));
+            grid-template-rows: repeat(15, min(6vw, 22px));
+            gap: 1px;
+            background: #333;
+            border: 6px solid var(--wood);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            touch-action: none; /* Запрет зума щипком на карте */
+        }
+        .cell {
+            background: #fff;
+            position: relative;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+        /* Разделители королевств */
+        .cell:nth-child(5n) { border-right: 2px solid #000; }
+        .cell:nth-child(15n) { border-right: none; }
+        .row-end { border-bottom: 2px solid #000; }
+
+        /* Цвета королевств */
+        .k-elves { background-color: #dceada; }
+        .k-dwarves { background-color: #b76a33; }
+        .k-katshaki { background-color: #a6a6a6; }
+        .k-pixvi { background-color: #ce1c8d; }
+        .k-center { background-color: #1caaf4; }
+        .k-velity { background-color: #e2b46a; }
+        .k-draken { background-color: #f4df1c; }
+        .k-trolls { background-color: #209b17; }
+        .k-orcs { background-color: #ce1c1c; }
+
+        /* Столицы и токен */
+        .capital::after { content: '👑'; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: min(4vw, 14px); pointer-events: none;}
+        .player-token {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: min(4.5vw, 16px); z-index: 10; pointer-events: none;
+            filter: drop-shadow(1px 1px 1px black);
+        }
+
+        /* Модальное окно */
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); z-index: 100; align-items: center; justify-content: center;
+        }
+        .modal {
+            background: var(--parchment); width: 90%; max-width: 500px; max-height: 90vh;
+            border: 4px solid var(--wood); border-radius: 10px; padding: 20px;
+            overflow-y: auto; box-shadow: 0 0 20px #000; position: relative;
+        }
+        .close-btn {
+            position: absolute; top: 10px; right: 15px; font-size: 24px; cursor: pointer; color: var(--wood); font-weight: bold;
+        }
+        
+        /* Списки и формы */
+        .location-card {
+            background: rgba(255,255,255,0.5); border: 1px solid var(--wood);
+            padding: 10px; margin-bottom: 10px; border-radius: 5px;
+        }
+        .location-card img { max-width: 100%; border-radius: 5px; margin-top: 5px; }
+        .location-actions { margin-top: 10px; display: flex; gap: 10px; }
+        .btn { padding: 5px 10px; background: var(--wood); color: #fff; border: none; cursor: pointer; border-radius: 3px; font-family: 'Georgia', serif;}
+        .btn-delete { background: #ce1c1c; }
+        
+        .add-form { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; border-top: 2px dashed var(--wood); padding-top: 15px; }
+        .add-form input, .add-form textarea { padding: 8px; font-family: 'Georgia', serif; border: 1px solid var(--wood); }
+    </style>
+</head>
+<body>
+
+    <h1>Глобальная Карта</h1>
+
+    <div class="controls">
+        <button class="btn-move" onclick="moveToken(-1, -1)">↖</button>
+        <button class="btn-move" onclick="moveToken(0, -1)">↑</button>
+        <button class="btn-move" onclick="moveToken(1, -1)">↗</button>
+        <button class="btn-move" onclick="moveToken(-1, 0)">←</button>
+        <div class="btn-empty" style="display:flex; justify-content:center; align-items:center; font-size:24px;">🧍‍♂️</div>
+        <button class="btn-move" onclick="moveToken(1, 0)">→</button>
+        <button class="btn-move" onclick="moveToken(-1, 1)">↙</button>
+        <button class="btn-move" onclick="moveToken(0, 1)">↓</button>
+        <button class="btn-move" onclick="moveToken(1, 1)">↘</button>
+    </div>
+
+    <div class="map-container" id="map"></div>
+
+    <div class="modal-overlay" id="modal">
+        <div class="modal">
+            <span class="close-btn" onclick="closeModal()">×</span>
+            <h2 id="region-title">Регион</h2>
+            
+            <div id="locations-list"></div>
+
+            <div class="add-form">
+                <h3>Добавить локацию</h3>
+                <input type="text" id="loc-name" placeholder="Название локации">
+                <textarea id="loc-desc" rows="3" placeholder="Описание (квесты, NPC, монстры...)"></textarea>
+                <input type="file" id="loc-image" accept="image/*">
+                <button class="btn" onclick="saveLocation()">Сохранить локацию</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // Регистрация Service Worker для оффлайн работы
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js');
+    }
+
+    const mapEl = document.getElementById('map');
+    let mapData = JSON.parse(localStorage.getItem('fantasyMapData')) || {};
+    let playerPos = JSON.parse(localStorage.getItem('fantasyPlayerPos')) || {x: 7, y: 7};
+    let currentCellId = null;
+    let currentImageBase64 = null;
+
+    // Предзагрузка лора, если карта пустая (первый запуск)
+    if (Object.keys(mapData).length === 0) {
+        mapData['7_12'] = [{
+            id: Date.now(),
+            name: "Столица Троллей",
+            desc: "Центр земель Троллей. Важно: тролли — антропоморфная раса, и они не употребляют в пищу других разумных существ.",
+            image: null
+        }];
+        saveData();
+    }
+
+    // Логика определения королевства по координатам
+    function getKingdomClass(x, y) {
+        if (y < 5) {
+            if (x < 5) return { cls: 'k-elves', name: 'Эльфы' };
+            if (x < 10) return { cls: 'k-dwarves', name: 'Гномы' };
+            return { cls: 'k-katshaki', name: 'Кат-шаки' };
+        } else if (y < 10) {
+            if (x < 5) return { cls: 'k-pixvi', name: 'Пиксви' };
+            if (x < 10) return { cls: 'k-center', name: 'Центральное Королевство' };
+            return { cls: 'k-velity', name: 'Велиты' };
+        } else {
+            if (x < 5) return { cls: 'k-draken', name: 'Дракены' };
+            if (x < 10) return { cls: 'k-trolls', name: 'Тролли' };
+            return { cls: 'k-orcs', name: 'Орки' };
+        }
+    }
+
+    // Генерация сетки
+    function generateMap() {
+        mapEl.innerHTML = '';
+        for (let y = 0; y < 15; y++) {
+            for (let x = 0; x < 15; x++) {
+                let cell = document.createElement('div');
+                cell.className = 'cell';
+                
+                let kData = getKingdomClass(x, y);
+                cell.classList.add(kData.cls);
+                
+                // Добавление границ каждые 5 клеток
+                if (y === 4 || y === 9) cell.classList.add('row-end');
+
+                // Установка столиц (центр каждого 5x5 квадрата)
+                if ((x === 2 || x === 7 || x === 12) && (y === 2 || y === 7 || y === 12)) {
+                    cell.classList.add('capital');
+                }
+
+                cell.id = `cell_${x}_${y}`;
+                cell.onclick = () => openModal(x, y, kData.name);
+                mapEl.appendChild(cell);
+            }
+        }
+        renderPlayer();
+    }
+
+    // Отрисовка токена
+    function renderPlayer() {
+        let existing = document.querySelector('.player-token');
+        if (existing) existing.remove();
+
+        let token = document.createElement('div');
+        token.className = 'player-token';
+        token.innerText = '🧍‍♂️'; // Токен Хоркера или игрока
+        
+        let activeCell = document.getElementById(`cell_${playerPos.x}_${playerPos.y}`);
+        if(activeCell) activeCell.appendChild(token);
+    }
+
+    // Перемещение
+    function moveToken(dx, dy) {
+        let nx = playerPos.x + dx;
+        let ny = playerPos.y + dy;
+        if (nx >= 0 && nx < 15 && ny >= 0 && ny < 15) {
+            playerPos = {x: nx, y: ny};
+            localStorage.setItem('fantasyPlayerPos', JSON.stringify(playerPos));
+            renderPlayer();
+        }
+    }
+
+    function saveData() {
+        localStorage.setItem('fantasyMapData', JSON.stringify(mapData));
+    }
+
+    // ---- Логика Модального окна и Локаций ----
+    const modal = document.getElementById('modal');
+    
+    function openModal(x, y, kingdomName) {
+        currentCellId = `${x}_${y}`;
+        document.getElementById('region-title').innerText = `Координаты: [${x}, ${y}] - ${kingdomName}`;
+        renderLocations();
+        modal.style.display = 'flex';
+    }
+
+    function closeModal() {
+        modal.style.display = 'none';
+        clearForm();
+    }
+
+    function renderLocations() {
+        const list = document.getElementById('locations-list');
+        list.innerHTML = '';
+        let locs = mapData[currentCellId] || [];
+        
+        if (locs.length === 0) {
+            list.innerHTML = '<p>В этом регионе пока нет известных локаций.</p>';
+            return;
+        }
+
+        locs.forEach(loc => {
+            let card = document.createElement('div');
+            card.className = 'location-card';
+            card.innerHTML = `
+                <h3>${loc.name}</h3>
+                <p>${loc.desc}</p>
+                ${loc.image ? `<img src="${loc.image}" alt="location image">` : ''}
+                <div class="location-actions">
+                    <button class="btn" onclick="editLocation(${loc.id})">Изменить</button>
+                    <button class="btn btn-delete" onclick="deleteLocation(${loc.id})">Удалить</button>
+                </div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    // Конвертация картинки в Base64 для сохранения в память
+    document.getElementById('loc-image').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            currentImageBase64 = event.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+
+    function saveLocation() {
+        let name = document.getElementById('loc-name').value;
+        let desc = document.getElementById('loc-desc').value;
+        if (!name) return alert("Введите название локации");
+
+        if (!mapData[currentCellId]) mapData[currentCellId] = [];
+        
+        mapData[currentCellId].push({
+            id: Date.now(),
+            name: name,
+            desc: desc,
+            image: currentImageBase64
+        });
+
+        saveData();
+        clearForm();
+        renderLocations();
+    }
+
+    function deleteLocation(id) {
+        if(confirm("Точно удалить?")) {
+            mapData[currentCellId] = mapData[currentCellId].filter(l => l.id !== id);
+            saveData();
+            renderLocations();
+        }
+    }
+
+    function editLocation(id) {
+        let loc = mapData[currentCellId].find(l => l.id === id);
+        if(loc) {
+            document.getElementById('loc-name').value = loc.name;
+            document.getElementById('loc-desc').value = loc.desc;
+            currentImageBase64 = loc.image;
+            // Удаляем старую версию, новая добавится при нажатии "Сохранить"
+            mapData[currentCellId] = mapData[currentCellId].filter(l => l.id !== id);
+        }
+    }
+
+    function clearForm() {
+        document.getElementById('loc-name').value = '';
+        document.getElementById('loc-desc').value = '';
+        document.getElementById('loc-image').value = '';
+        currentImageBase64 = null;
+    }
+
+    // Запуск
+    generateMap();
+</script>
+</body>
+</html>
